@@ -19,13 +19,17 @@ def classify(description):
     for category, keywords in CATEGORIES.items():
         score = 0
         for word in words:
+            word = word.strip(".,!?;:'\"")
             if word in keywords:
                 score += 1
         scores[category] = score
 
-    if max(scores.values()) == 0:
+    best_score = max(scores.values())
+    if best_score == 0:
         return "uncategorised"
-    return max(scores, key=scores.get)
+
+    winners = [category for category, score in scores.items() if score == best_score]
+    return " / ".join(winners)
 
 
 if __name__ == "__main__":
