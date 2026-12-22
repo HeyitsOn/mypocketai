@@ -1,0 +1,17 @@
+﻿# Virtual environment
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Never commit personal media or user data
+data/
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.mov
+
+# Editor
+.vscode/
