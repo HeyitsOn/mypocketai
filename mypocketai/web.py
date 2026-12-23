@@ -105,6 +105,25 @@ def api_search():
     return jsonify(results)
 
 
+@app.get("/api/heard")
+def api_heard():
+    """Videos where something matching the search is SAID."""
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify([])
+    index = gallery.load_index()
+    return jsonify([
+        {
+            "name": name,
+            "score": round(score, 3),
+            "seconds": seconds,
+            "moment": format_time(seconds),
+            "text": text,
+        }
+        for score, name, seconds, text in gallery.search_speech(index, query)
+    ])
+
+
 @app.post("/api/fix")
 def api_fix():
     data = require_json()

@@ -5,6 +5,7 @@
 #   - whether the user corrected it (the user's choice always wins)
 #   - its CLIP vectors (one per photo, one per sampled video frame),
 #     so searching doesn't re-analyse anything
+#   - for videos, what is said in them (speech-to-text), with timings
 #
 # Photos themselves are never moved or changed (see PRIVACY.md):
 # "organising" means building this index that points at them.
@@ -21,9 +22,11 @@ import argparse
 import json
 from pathlib import Path
 
+import av
 from PIL import UnidentifiedImageError
 
-from mypocketai import vision
+from mypocketai import speech, vision
+from mypocketai.embeddings import embed
 from mypocketai.photos import PHOTOS_FOLDER, PROJECT_ROOT, find_photos, read_photo_info
 from mypocketai.similarity import cosine_similarity
 from mypocketai.videos import (
@@ -81,12 +84,17 @@ def analyse_video_entry(path, extra_categories=()):
     if not frames:
         raise ValueError(f"No frames could be read from {path.name}")
     category, confidence = classify_video(frames, extra_categories)
+    try:
+        spoken = speech.transcribe(path)
+    except (av.error.FFmpegError, ValueError, OSError):
+        spoken = []  # unreadable soundtrack: keep the video, just without speech
     return {
         "kind": "video",
         "category": category,
         "confidence": confidence,
         "taken": None,
         "frames": [{"seconds": f.seconds, "vector": f.vector} for f in frames],
+        "speech": spoken,
     }
 
 
@@ -205,6 +213,27 @@ def search(index, query, top=5):
     return scored[:top]
 
 
+def search_speech(index, query, top=5):
+    """Find videos where something MEANING the search is said.
+
+    Returns a list of (similarity, name, seconds, spoken_text), best first,
+    including only matches above speech.SPEECH_THRESHOLD.
+
+    Kept separate from search(): CLIP scores (what's seen) and text-model
+    scores (what's said) come from different meaning-spaces, so they can't
+    be compared or added together.
+    """
+    query_vector = embed(query)
+    found = []
+    for name, entry in index.items():
+        match = speech.best_spoken_match(query_vector, entry.get("speech", []))
+        if match and match[0] >= speech.SPEECH_THRESHOLD:
+            similarity, segment = match
+            found.append((similarity, name, segment["start"], segment["text"]))
+    found.sort(key=lambda result: result[0], reverse=True)
+    return found[:top]
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m mypocketai.gallery")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -256,9 +285,15 @@ def main():
         index = load_index()
         if not index:
             print("The index is empty. Run 'scan' first.")
+        print("Looks like:")
         for score, name, seconds in search(index, args.query):
             moment = f"  (best moment at {format_time(seconds)})" if seconds is not None else ""
             print(f"  {score:.2f}  {name}{moment}")
+        heard = search_speech(index, args.query)
+        if heard:
+            print("\nHeard in videos:")
+            for score, name, seconds, text in heard:
+                print(f"  {score:.2f}  {name} at {format_time(seconds)}: \"{text}\"")
 
 
 if __name__ == "__main__":

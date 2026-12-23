@@ -7,6 +7,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from mypocketai import gallery
+from tests.test_speech import make_video_with_speech
 from tests.test_videos import make_video
 
 
@@ -77,6 +78,29 @@ def test_users_correction_wins_and_survives_rescan(photos):
 def test_correcting_unknown_photo_fails(photos):
     gallery.scan(photos)
     assert gallery.correct("not-there.png", "food") is None
+
+
+# --- speech in videos ---
+
+def test_video_speech_is_indexed_and_searchable(photos):
+    make_video_with_speech(photos / "tutorial.mp4")
+    make_video(photos / "silent.mp4", ["DOG"] * 2)
+    index, _analysed, _removed = gallery.scan(photos)
+
+    assert any("eyeliner" in s["text"].lower() for s in index["tutorial.mp4"]["speech"])
+    assert index["silent.mp4"]["speech"] == []
+
+    heard = gallery.search_speech(index, "someone explaining how to apply makeup")
+    assert [name for _score, name, _seconds, _text in heard] == ["tutorial.mp4"]
+    _score, _name, seconds, text = heard[0]
+    assert "eyeliner" in text.lower()
+    assert seconds is not None
+
+
+def test_speech_search_ignores_unrelated_queries(photos):
+    make_video_with_speech(photos / "tutorial.mp4")
+    index, _analysed, _removed = gallery.scan(photos)
+    assert gallery.search_speech(index, "renewing my car insurance") == []
 
 
 # --- learning from photo corrections ---

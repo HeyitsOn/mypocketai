@@ -37,6 +37,12 @@
   .fix input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; }
   .fix button { padding: 5px 9px; font-size: 13px; }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  .quotes { display: flex; flex-direction: column; gap: 10px; }
+  .quote { display: flex; gap: 14px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; color: inherit; text-decoration: none; }
+  .quote:hover { border-color: var(--accent); }
+  .quote img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+  .said { font-size: 15px; margin-bottom: 4px; }
+  .quote .meta { color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -142,6 +148,22 @@ function card(item) {
   return box;
 }
 
+function quote(item) {
+  // One spoken match: a thumbnail, the words said, and a link to that moment.
+  const row = el("a", "quote");
+  row.href = `/media/${encodeURIComponent(item.name)}#t=${Math.floor(item.seconds)}`;
+  row.target = "_blank";
+  const img = el("img");
+  img.src = `/thumb/${encodeURIComponent(item.name)}`;
+  img.alt = item.name;
+  img.loading = "lazy";
+  const words = el("div");
+  words.append(el("div", "said", `“${item.text}”`));
+  words.append(el("div", "meta", `${item.name} · at ${item.moment} · match ${item.score.toFixed(2)}`));
+  row.append(img, words);
+  return row;
+}
+
 async function loadGallery() {
   const groups = await api("/api/gallery");
   const section = $("gallery");
@@ -167,8 +189,17 @@ async function runSearch() {
   section.replaceChildren();
   if (!query) return;
   status("Searching...");
-  const results = await api(`/api/search?q=${encodeURIComponent(query)}`);
-  const heading = el("h2", "", `Best matches for "${query}"`);
+  const q = encodeURIComponent(query);
+  const [results, heard] = await Promise.all([api(`/api/search?q=${q}`), api(`/api/heard?q=${q}`)]);
+
+  if (heard.length) {
+    section.append(el("h2", "", `Said in videos: "${query}"`));
+    const list = el("div", "quotes");
+    heard.forEach((item) => list.append(quote(item)));
+    section.append(list);
+  }
+
+  const heading = el("h2", "", `Looks like "${query}"`);
   const grid = el("div", "grid");
   results.forEach((item) => grid.append(card(item)));
   section.append(heading, results.length ? grid : el("p", "empty", "Nothing indexed yet."));

@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from mypocketai import gallery
 from mypocketai.web import app
+from tests.test_speech import make_video_with_speech
 from tests.test_videos import make_video
 
 
@@ -63,6 +64,19 @@ def test_search_reports_video_moment(client):
     results = client.get("/api/search?q=lipstick").get_json()
     assert results[0]["name"] == "makeup.mp4"
     assert results[0]["moment"] is not None
+
+
+def test_heard_finds_spoken_words(client, tmp_path):
+    make_video_with_speech(gallery.PHOTOS_FOLDER / "tutorial.mp4")
+    scan(client)
+    results = client.get("/api/heard?q=how to put on eye makeup").get_json()
+    assert results[0]["name"] == "tutorial.mp4"
+    assert "eyeliner" in results[0]["text"].lower()
+    assert results[0]["moment"] is not None
+
+
+def test_heard_with_empty_query(client):
+    assert client.get("/api/heard?q=").get_json() == []
 
 
 def test_fix_changes_category(client):
