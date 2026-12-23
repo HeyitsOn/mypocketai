@@ -1,0 +1,5 @@
+# Libraries MyPocketAI needs. Install them all with:
+#   python -m pip install -r requirements.txt
+
+pytest                  # running the automated tests
+sentence-transformers   # local AI model that turns text into embeddings
