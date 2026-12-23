@@ -26,7 +26,9 @@ from PIL import UnidentifiedImageError
 from mypocketai import vision
 from mypocketai.photos import PHOTOS_FOLDER, PROJECT_ROOT, find_photos, read_photo_info
 from mypocketai.similarity import cosine_similarity
-from mypocketai.videos import Frame, analyse_video, best_moment, classify_video, find_videos, format_time
+from mypocketai.videos import (
+    Frame, analyse_video, average, best_moment, classify_video, find_videos, format_time,
+)
 
 INDEX_FILE = PROJECT_ROOT / "data" / "index.json"
 
@@ -48,10 +50,22 @@ def fingerprint(path):
     return f"{stat.st_size}-{int(stat.st_mtime)}"
 
 
-def analyse_photo(path):
+def user_categories(index):
+    """Categories the user has created or confirmed by correcting a photo."""
+    return sorted({entry["category"] for entry in index.values() if entry["corrected"]})
+
+
+def image_vector(entry):
+    """One CLIP vector for an index entry (videos: the average of their frames)."""
+    if entry.get("kind") == "video":
+        return average([frame["vector"] for frame in entry["frames"]])
+    return entry["embedding"]
+
+
+def analyse_photo(path, extra_categories=()):
     """Index details for one photo."""
     info = read_photo_info(path)
-    category, confidence = vision.classify_photo(path)
+    category, confidence = vision.classify_photo(path, extra_categories)
     return {
         "kind": "photo",
         "category": category,
@@ -61,12 +75,12 @@ def analyse_photo(path):
     }
 
 
-def analyse_video_entry(path):
+def analyse_video_entry(path, extra_categories=()):
     """Index details for one video, including its sampled frames for search."""
     frames = analyse_video(path)
     if not frames:
         raise ValueError(f"No frames could be read from {path.name}")
-    category, confidence = classify_video(frames)
+    category, confidence = classify_video(frames, extra_categories)
     return {
         "kind": "video",
         "category": category,
@@ -85,6 +99,7 @@ def scan(folder=None):
     """
     folder = Path(folder or PHOTOS_FOLDER)
     index = load_index()
+    extra = user_categories(index)
     analysed = 0
     present = set()
 
@@ -99,7 +114,7 @@ def scan(folder=None):
             continue  # unchanged since last scan
 
         try:
-            new_entry = analyse(path)
+            new_entry = analyse(path, extra)
         except (UnidentifiedImageError, OSError, ValueError):
             print(f"  Skipped {path.name}: can't be read")
             present.discard(key)
@@ -121,14 +136,38 @@ def scan(folder=None):
     return index, analysed, len(removed)
 
 
+def relearn(index):
+    """Re-check every photo the user hasn't corrected, using all categories.
+
+    Uses the saved vectors, so no photo needs to be opened again.
+    Returns the names whose category changed.
+    """
+    extra = user_categories(index)
+    moved = []
+    for name, entry in sorted(index.items()):
+        if entry["corrected"]:
+            continue  # the user's choice wins
+        category, confidence = vision.classify_vector(image_vector(entry), extra)
+        if category != entry["category"]:
+            moved.append(name)
+        entry.update(category=category, confidence=round(confidence, 3))
+    return moved
+
+
 def correct(photo, category):
-    """Record the user's category for a photo. Returns False if it isn't indexed."""
+    """Record the user's category for a photo, then learn from it.
+
+    If the category is new, the other photos are re-checked in case they
+    belong to it too. Returns the list of OTHER photos that moved, or
+    None if `photo` isn't in the index.
+    """
     index = load_index()
     if photo not in index:
-        return False
+        return None
     index[photo].update(category=category.lower(), confidence=1.0, corrected=True)
+    moved = relearn(index)
     save_index(index)
-    return True
+    return moved
 
 
 def by_category(index):
@@ -205,8 +244,11 @@ def main():
                 print(f"  {name:30} {kind:6} {note}")
 
     elif args.command == "fix":
-        if correct(args.photo, args.category):
+        moved = correct(args.photo, args.category)
+        if moved is not None:
             print(f"Got it: {args.photo} is now '{args.category.lower()}'.")
+            if moved:
+                print(f"Learned from that, and re-sorted {len(moved)} other(s): {', '.join(moved)}")
         else:
             print(f"{args.photo} isn't in the index. Run 'list' to see photo names.")
 

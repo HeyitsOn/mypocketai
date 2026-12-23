@@ -69,6 +69,7 @@ def test_fix_changes_category(client):
     scan(client)
     response = client.post("/api/fix", json={"name": "dog.png", "category": "Family"})
     assert response.status_code == 200
+    assert isinstance(response.get_json()["moved"], list)
     groups = client.get("/api/gallery").get_json()
     assert groups["family"][0]["corrected"] is True
 

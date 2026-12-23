@@ -112,9 +112,10 @@ def api_fix():
     category = data.get("category", "").strip()
     if not category:
         abort(400)  # 400 = "Bad Request"
-    if not gallery.correct(name, category):
+    moved = gallery.correct(name, category)
+    if moved is None:
         abort(404)  # 404 = "Not Found"
-    return jsonify({"name": name, "category": category.lower()})
+    return jsonify({"name": name, "category": category.lower(), "moved": moved})
 
 
 # ---------- files ----------

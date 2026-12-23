@@ -129,8 +129,11 @@ function card(item) {
     event.preventDefault();
     const category = input.value.trim();
     if (!category || category === item.category) return;
-    await api("/api/fix", { name: item.name, category });
-    status(`Saved: ${item.name} is now "${category.toLowerCase()}".`);
+    const result = await api("/api/fix", { name: item.name, category });
+    const learned = result.moved.length
+      ? ` Learned from it: ${result.moved.length} other(s) re-sorted.`
+      : "";
+    status(`Saved: ${item.name} is now "${result.category}".${learned}`);
     await refresh();
   });
   info.append(fix);

@@ -87,9 +87,9 @@ def average(vectors):
     return [sum(values) / len(vectors) for values in zip(*vectors)]
 
 
-def classify_video(frames):
+def classify_video(frames, extra_categories=()):
     """Return (category, probability) for a video, from its analysed frames."""
-    return vision.classify_vector(average([f.vector for f in frames]))
+    return vision.classify_vector(average([f.vector for f in frames]), extra_categories)
 
 
 def best_moment(query_vector, frames):

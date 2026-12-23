@@ -68,7 +68,7 @@ def test_deleted_photo_is_removed_from_index(photos):
 
 def test_users_correction_wins_and_survives_rescan(photos):
     gallery.scan(photos)
-    assert gallery.correct("beach.png", "Holiday")
+    assert gallery.correct("beach.png", "Holiday") is not None
     index, _analysed, _removed = gallery.scan(photos)
     assert index["beach.png"]["category"] == "holiday"
     assert index["beach.png"]["corrected"] is True
@@ -76,7 +76,44 @@ def test_users_correction_wins_and_survives_rescan(photos):
 
 def test_correcting_unknown_photo_fails(photos):
     gallery.scan(photos)
-    assert gallery.correct("not-there.png", "food") is False
+    assert gallery.correct("not-there.png", "food") is None
+
+
+# --- learning from photo corrections ---
+
+def test_correction_with_nothing_else_to_move_still_counts_as_found(photos):
+    gallery.scan(photos)
+    assert gallery.correct("pizza.png", "food") == []  # found, nothing else moved
+
+
+def test_new_category_is_learned_and_applied_to_other_photos(photos):
+    word_image(photos / "grandma.png", "GRANDMA")
+    word_image(photos / "grandpa.png", "GRANDPA")
+    index, _analysed, _removed = gallery.scan(photos)
+    assert index["grandpa.png"]["category"] != "family"  # no such category yet
+
+    moved = gallery.correct("grandma.png", "family")
+    assert moved == ["grandpa.png"]
+    index = gallery.load_index()
+    assert index["grandpa.png"]["category"] == "family"
+    assert index["grandpa.png"]["corrected"] is False  # the AI's choice, not the user's
+    assert index["pizza.png"]["category"] == "food"    # unrelated photos stay put
+
+
+def test_new_photos_can_use_a_learned_category(photos):
+    word_image(photos / "grandma.png", "GRANDMA")
+    gallery.scan(photos)
+    gallery.correct("grandma.png", "family")
+    word_image(photos / "grandpa.png", "GRANDPA")  # arrives later
+    index, _analysed, _removed = gallery.scan(photos)
+    assert index["grandpa.png"]["category"] == "family"
+
+
+def test_relearning_never_overrides_the_user(photos):
+    gallery.scan(photos)
+    gallery.correct("dog.png", "travel")  # odd, but the user decides
+    gallery.correct("beach.png", "family")
+    assert gallery.load_index()["dog.png"]["category"] == "travel"
 
 
 def test_group_by_category(photos):

@@ -73,7 +73,12 @@ def embed_text(text):
     Note: this is NOT the same as embeddings.embed(). That model has its own,
     different meaning-space, and its vectors can't be compared with CLIP's.
     """
-    return get_model().encode(text).tolist()
+    if text not in _text_cache:
+        _text_cache[text] = get_model().encode(text).tolist()
+    return _text_cache[text]
+
+
+_text_cache = {}  # category prompts are re-used for every photo
 
 
 def softmax(scores):
@@ -84,19 +89,33 @@ def softmax(scores):
     return [e / total for e in exps]
 
 
-def classify_photo(path):
+def category_prompts(extra_categories=()):
+    """The built-in category descriptions, plus any categories the user created.
+
+    A user's category is described as "a photo of <category>". CLIP can
+    recognise it from that description alone, with no training examples:
+    this is called zero-shot learning.
+    """
+    prompts = dict(CATEGORY_PROMPTS)
+    for category in extra_categories:
+        prompts.setdefault(category, f"a photo of {category}")
+    return prompts
+
+
+def classify_photo(path, extra_categories=()):
     """Return (category, probability) for one photo."""
-    return classify_vector(embed_image(path))
+    return classify_vector(embed_image(path), extra_categories)
 
 
-def classify_vector(image_vector):
+def classify_vector(image_vector, extra_categories=()):
     """Return (category, probability) for any CLIP image vector.
 
     Shared by photos and videos: a video is turned into one vector first.
     """
-    categories = list(CATEGORY_PROMPTS)
+    prompts = category_prompts(extra_categories)
+    categories = list(prompts)
     similarities = [
-        cosine_similarity(image_vector, embed_text(CATEGORY_PROMPTS[c])) for c in categories
+        cosine_similarity(image_vector, embed_text(prompts[c])) for c in categories
     ]
     probabilities = softmax([s * SCALE for s in similarities])
     best = max(range(len(categories)), key=lambda i: probabilities[i])
