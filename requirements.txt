@@ -3,3 +3,4 @@
 
 pytest                  # running the automated tests
 sentence-transformers   # local AI model that turns text into embeddings
+pillow                  # opening images and reading their metadata
