@@ -1,9 +1,10 @@
-# MyPocketAI - organising a photo gallery
+# MyPocketAI - organising a gallery of photos and videos
 #
-# The gallery INDEX remembers, for every photo:
+# The gallery INDEX remembers, for every photo and video:
 #   - which category it belongs to, and how sure the AI was
 #   - whether the user corrected it (the user's choice always wins)
-#   - its CLIP vector, so searching doesn't re-analyse every photo
+#   - its CLIP vectors (one per photo, one per sampled video frame),
+#     so searching doesn't re-analyse anything
 #
 # Photos themselves are never moved or changed (see PRIVACY.md):
 # "organising" means building this index that points at them.
@@ -20,9 +21,12 @@ import argparse
 import json
 from pathlib import Path
 
+from PIL import UnidentifiedImageError
+
 from mypocketai import vision
 from mypocketai.photos import PHOTOS_FOLDER, PROJECT_ROOT, find_photos, read_photo_info
 from mypocketai.similarity import cosine_similarity
+from mypocketai.videos import Frame, analyse_video, best_moment, classify_video, find_videos, format_time
 
 INDEX_FILE = PROJECT_ROOT / "data" / "index.json"
 
@@ -44,37 +48,69 @@ def fingerprint(path):
     return f"{stat.st_size}-{int(stat.st_mtime)}"
 
 
-def scan(folder=None):
-    """Bring the index up to date with the photos in a folder.
+def analyse_photo(path):
+    """Index details for one photo."""
+    info = read_photo_info(path)
+    category, confidence = vision.classify_photo(path)
+    return {
+        "kind": "photo",
+        "category": category,
+        "confidence": confidence,
+        "taken": info.taken.isoformat() if info.taken else None,
+        "embedding": vision.embed_image(path),
+    }
 
-    Only new or changed photos are analysed, so re-scanning a big gallery
-    is fast. Returns (index, number_analysed, number_removed).
+
+def analyse_video_entry(path):
+    """Index details for one video, including its sampled frames for search."""
+    frames = analyse_video(path)
+    if not frames:
+        raise ValueError(f"No frames could be read from {path.name}")
+    category, confidence = classify_video(frames)
+    return {
+        "kind": "video",
+        "category": category,
+        "confidence": confidence,
+        "taken": None,
+        "frames": [{"seconds": f.seconds, "vector": f.vector} for f in frames],
+    }
+
+
+def scan(folder=None):
+    """Bring the index up to date with the photos and videos in a folder.
+
+    Only new or changed files are analysed, so re-scanning a big gallery
+    is fast. Unreadable files are skipped. Returns
+    (index, number_analysed, number_removed).
     """
     folder = Path(folder or PHOTOS_FOLDER)
     index = load_index()
     analysed = 0
     present = set()
 
-    for path in find_photos(folder):
+    media = [(p, analyse_photo) for p in find_photos(folder)]
+    media += [(p, analyse_video_entry) for p in find_videos(folder)]
+
+    for path, analyse in media:
         key = path.relative_to(folder).as_posix()
         present.add(key)
         entry = index.get(key)
         if entry and entry["fingerprint"] == fingerprint(path):
             continue  # unchanged since last scan
 
-        info = read_photo_info(path)
-        category, confidence = vision.classify_photo(path)
-        if entry and entry["corrected"]:
-            category, confidence = entry["category"], 1.0  # the user's choice wins
+        try:
+            new_entry = analyse(path)
+        except (UnidentifiedImageError, OSError, ValueError):
+            print(f"  Skipped {path.name}: can't be read")
+            present.discard(key)
+            continue
 
-        index[key] = {
-            "fingerprint": fingerprint(path),
-            "category": category,
-            "confidence": round(confidence, 3),
-            "corrected": bool(entry and entry["corrected"]),
-            "taken": info.taken.isoformat() if info.taken else None,
-            "embedding": vision.embed_image(path),
-        }
+        new_entry["fingerprint"] = fingerprint(path)
+        new_entry["confidence"] = round(new_entry["confidence"], 3)
+        new_entry["corrected"] = bool(entry and entry["corrected"])
+        if new_entry["corrected"]:
+            new_entry["category"], new_entry["confidence"] = entry["category"], 1.0  # the user's choice wins
+        index[key] = new_entry
         analysed += 1
 
     removed = [key for key in index if key not in present]
@@ -112,13 +148,21 @@ def needs_review(index):
 
 
 def search(index, query, top=5):
-    """Rank indexed photos by how well they match a description."""
+    """Rank indexed photos and videos by how well they match a description.
+
+    Returns a list of (similarity, name, seconds). `seconds` is the best
+    moment for a video, and None for a photo.
+    """
     query_vector = vision.embed_text(query)
-    scored = [
-        (cosine_similarity(query_vector, entry["embedding"]), name)
-        for name, entry in index.items()
-    ]
-    scored.sort(reverse=True)
+    scored = []
+    for name, entry in index.items():
+        if entry.get("kind", "photo") == "video":
+            frames = [Frame(f["seconds"], f["vector"]) for f in entry["frames"]]
+            similarity, seconds = best_moment(query_vector, frames)
+        else:
+            similarity, seconds = cosine_similarity(query_vector, entry["embedding"]), None
+        scored.append((similarity, name, seconds))
+    scored.sort(key=lambda result: result[0], reverse=True)
     return scored[:top]
 
 
@@ -135,9 +179,9 @@ def main():
     args = parser.parse_args()
 
     if args.command == "scan":
-        print("Scanning (the first scan of each photo takes a moment)...")
+        print("Scanning (new photos and videos take a moment each)...")
         index, analysed, removed = scan()
-        print(f"{len(index)} photos indexed: {analysed} analysed, {removed} removed.")
+        print(f"{len(index)} photos and videos indexed: {analysed} analysed, {removed} removed.")
         unsure = needs_review(index)
         if unsure:
             print(f"Not sure about {len(unsure)}: {', '.join(unsure)}")
@@ -157,7 +201,8 @@ def main():
                     note = f"{entry['confidence']:.0%}, please check"
                 else:
                     note = f"{entry['confidence']:.0%}"
-                print(f"  {name:30} {note}")
+                kind = "video" if entry.get("kind") == "video" else "photo"
+                print(f"  {name:30} {kind:6} {note}")
 
     elif args.command == "fix":
         if correct(args.photo, args.category):
@@ -169,8 +214,9 @@ def main():
         index = load_index()
         if not index:
             print("The index is empty. Run 'scan' first.")
-        for score, name in search(index, args.query):
-            print(f"  {score:.2f}  {name}")
+        for score, name, seconds in search(index, args.query):
+            moment = f"  (best moment at {format_time(seconds)})" if seconds is not None else ""
+            print(f"  {score:.2f}  {name}{moment}")
 
 
 if __name__ == "__main__":

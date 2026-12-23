@@ -7,6 +7,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from mypocketai import gallery
+from tests.test_videos import make_video
 
 
 def word_image(path, word):
@@ -87,8 +88,43 @@ def test_group_by_category(photos):
 
 def test_search_uses_saved_vectors(photos):
     index, _analysed, _removed = gallery.scan(photos)
-    _score, best = gallery.search(index, "a puppy", top=1)[0]
+    _score, best, seconds = gallery.search(index, "a puppy", top=1)[0]
     assert best == "dog.png"
+    assert seconds is None  # photos have no "moment"
+
+
+def test_broken_file_is_skipped_not_crashed(photos):
+    (photos / "broken.jpg").write_text("not really an image")
+    index, analysed, _removed = gallery.scan(photos)
+    assert analysed == 3
+    assert "broken.jpg" not in index
+
+
+# --- videos in the gallery ---
+
+def test_scan_indexes_videos_too(photos):
+    make_video(photos / "makeup.mp4", ["LIPSTICK"] * 4)
+    index, analysed, _removed = gallery.scan(photos)
+    assert analysed == 4
+    entry = index["makeup.mp4"]
+    assert entry["kind"] == "video"
+    assert entry["category"] == "beauty"
+    assert len(entry["frames"]) == 8
+
+
+def test_search_finds_video_and_its_best_moment(photos):
+    make_video(photos / "holiday.mp4", ["BEACH"] * 4 + ["DOG"] * 4)
+    (photos / "dog.png").unlink()  # so the video is the only dog
+    index, _analysed, _removed = gallery.scan(photos)
+    _score, best, seconds = gallery.search(index, "a puppy", top=1)[0]
+    assert best == "holiday.mp4"
+    assert seconds >= 4  # the dog part of the video
+
+
+def test_list_groups_photos_and_videos_together(photos):
+    make_video(photos / "dinner.mp4", ["PIZZA"] * 4)
+    index, _analysed, _removed = gallery.scan(photos)
+    assert gallery.by_category(index)["food"] == ["dinner.mp4", "pizza.png"]
 
 
 def test_scan_never_changes_the_photos(photos):
