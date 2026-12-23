@@ -55,11 +55,16 @@ def get_model():
 def embed_image(path):
     """Turn a photo into a CLIP vector (512 numbers)."""
     path = Path(path)
-    if path not in _image_cache:
+    # Include size and modified time in the key: if the file is replaced,
+    # the key changes and we analyse the new picture instead of reusing
+    # the old one's vector.
+    stat = path.stat()
+    key = (path, stat.st_size, stat.st_mtime_ns)
+    if key not in _image_cache:
         with Image.open(path) as image:
             vector = get_model().encode(image.convert("RGB"))
-        _image_cache[path] = vector.tolist()
-    return _image_cache[path]
+        _image_cache[key] = vector.tolist()
+    return _image_cache[key]
 
 
 def embed_text(text):
