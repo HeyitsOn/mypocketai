@@ -20,10 +20,18 @@ def get_model():
     return _model
 
 
+# Remember embeddings we've already worked out, so the same text is never
+# sent through the model twice. Kept in memory only: it is never written
+# to disk, because these texts describe the user's personal photos.
+_cache = {}
+
+
 def embed(text):
     """Turn one piece of text into a list of 384 numbers."""
-    vector = get_model().encode(text)
-    return vector.tolist()  # convert from a numpy array to a plain Python list
+    if text not in _cache:
+        vector = get_model().encode(text)
+        _cache[text] = vector.tolist()  # numpy array -> plain Python list
+    return _cache[text]
 
 
 if __name__ == "__main__":
