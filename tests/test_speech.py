@@ -1,60 +1,11 @@
 # These tests use Whisper, so the first run is slow (it loads the model).
-#
-# The speech clip in tests/fixtures was made with the Windows built-in
-# text-to-speech voice: it is synthetic, not anyone's real recording.
+# The test voice is synthetic: see SPEECH_WAV in helpers.py.
 
-import wave
-from pathlib import Path
-
-import av
-import cv2
-import numpy as np
 import pytest
 
 from mypocketai.embeddings import embed
 from mypocketai.speech import SPEECH_THRESHOLD, best_spoken_match, load_audio, transcribe
-
-SPEECH_WAV = Path(__file__).parent / "fixtures" / "eyeliner_speech.wav"
-# The clip says: "Hello everyone. Today I will show you how to apply
-# eyeliner. First, start at the inner corner of your eye."
-
-
-def make_video_with_speech(path, wav=SPEECH_WAV):
-    """A plain white video with the test speech clip as its soundtrack."""
-    with wave.open(str(wav)) as clip:
-        rate = clip.getframerate()
-        samples = np.frombuffer(clip.readframes(clip.getnframes()), dtype=np.int16)
-
-    with av.open(str(path), "w") as out:
-        video = out.add_stream("mpeg4", rate=10)
-        video.codec_context.width, video.codec_context.height = 320, 240
-        video.codec_context.pix_fmt = "yuv420p"
-        audio = out.add_stream("aac", rate=rate)
-        audio.codec_context.layout = "mono"
-
-        white = np.full((240, 320, 3), 255, np.uint8)
-        for _ in range(int(len(samples) / rate * 10)):
-            for packet in video.encode(av.VideoFrame.from_ndarray(white, format="rgb24")):
-                out.mux(packet)
-        for start in range(0, len(samples), 1024):
-            frame = av.AudioFrame.from_ndarray(
-                samples[start:start + 1024].reshape(1, -1), format="s16", layout="mono"
-            )
-            frame.sample_rate = rate
-            for packet in audio.encode(frame):
-                out.mux(packet)
-        for stream in (video, audio):
-            for packet in stream.encode():
-                out.mux(packet)
-    return path
-
-
-def make_silent_video(path):
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 64))
-    for _ in range(10):
-        writer.write(np.zeros((64, 64, 3), np.uint8))
-    writer.release()
-    return path
+from tests.helpers import make_silent_video, make_video_with_speech
 
 
 @pytest.fixture(scope="module")

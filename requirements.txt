@@ -8,3 +8,4 @@ opencv-python-headless  # reading frames from videos
 flask                   # the local web interface
 waitress                # a proper web server to run it on
 av                      # reading the soundtrack from videos (speech-to-text)
+ruff                    # development tool: checks the code for mistakes and leftovers

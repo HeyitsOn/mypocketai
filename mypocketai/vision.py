@@ -144,7 +144,7 @@ def main():
     print("Loading CLIP (first time downloads about 600 MB)...")
     get_model()
 
-    print(f"\nEvery photo, sorted into a category:\n")
+    print("\nEvery photo, sorted into a category:\n")
     for path in paths:
         category, probability = classify_photo(path)
         note = "" if probability >= CONFIDENCE_THRESHOLD else "   <- not sure, would ask"

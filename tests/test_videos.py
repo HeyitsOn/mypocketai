@@ -4,32 +4,13 @@
 import cv2
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from mypocketai import vision
 from mypocketai.videos import (
     analyse_video, average, best_moment, classify_video, find_videos, format_time, sample_frames,
 )
-
-FPS = 10
-
-
-def word_frame(word):
-    """One video frame showing a word, as OpenCV expects it (BGR colours)."""
-    image = Image.new("RGB", (400, 300), "white")
-    ImageDraw.Draw(image).text((20, 110), word, fill="black", font=ImageFont.load_default(size=60))
-    return np.array(image)[:, :, ::-1]  # RGB -> BGR
-
-
-def make_video(path, words_per_second):
-    """A video showing each word for one second, e.g. ["PIZZA", "DOG"] = 2 seconds."""
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (400, 300))
-    for word in words_per_second:
-        frame = word_frame(word)
-        for _ in range(FPS):
-            writer.write(frame)
-    writer.release()
-    return path
+from tests.helpers import FPS, make_video
 
 
 def test_finds_videos_and_ignores_photos(tmp_path):

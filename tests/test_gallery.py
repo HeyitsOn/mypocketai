@@ -4,18 +4,10 @@
 import os
 
 import pytest
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from mypocketai import gallery, vision
-from tests.test_speech import make_video_with_speech
-from tests.test_videos import make_video
-
-
-def word_image(path, word):
-    image = Image.new("RGB", (400, 300), "white")
-    ImageDraw.Draw(image).text((20, 110), word, fill="black", font=ImageFont.load_default(size=60))
-    image.save(path)
-    return path
+from tests.helpers import make_video, make_video_with_speech, word_image
 
 
 @pytest.fixture

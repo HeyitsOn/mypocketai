@@ -5,16 +5,9 @@
 # which makes these reliable stand-ins for real photos.
 
 import pytest
-from PIL import Image, ImageDraw, ImageFont
 
 from mypocketai.vision import classify_photo, embed_image, search_photos, softmax
-
-
-def word_image(path, word):
-    image = Image.new("RGB", (400, 300), "white")
-    ImageDraw.Draw(image).text((20, 110), word, fill="black", font=ImageFont.load_default(size=60))
-    image.save(path)
-    return path
+from tests.helpers import word_image
 
 
 # --- softmax (pure maths, no model needed) ---

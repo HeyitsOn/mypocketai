@@ -13,7 +13,7 @@ import math
 def dot_product(a, b):
     """Multiply matching positions and add them up: [1, 2] . [3, 4] = 1*3 + 2*4 = 11."""
     total = 0.0
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=True):  # different lengths raise an error
         total += x * y
     return total
 

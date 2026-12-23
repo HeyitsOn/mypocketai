@@ -84,7 +84,8 @@ def analyse_video(path):
 
 def average(vectors):
     """The average of several vectors: one vector that represents them all."""
-    return [sum(values) / len(vectors) for values in zip(*vectors)]
+    # strict=True: vectors of different lengths are a bug, so fail loudly
+    return [sum(values) / len(vectors) for values in zip(*vectors, strict=True)]
 
 
 def classify_video(frames, extra_categories=()):

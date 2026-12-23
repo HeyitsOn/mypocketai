@@ -14,6 +14,7 @@
 #
 # Run with:  python -m mypocketai.speech VIDEO_FILE
 
+import hashlib
 import sys
 
 import av
@@ -30,6 +31,7 @@ SAMPLE_RATE = 16000  # what Whisper was trained on
 SPEECH_THRESHOLD = 0.35
 
 _pipeline = None
+_transcript_cache = {}  # audio fingerprint -> segments (in memory only)
 
 
 def get_pipeline():
@@ -66,6 +68,18 @@ def transcribe(path):
     audio = load_audio(path)
     if audio is None or len(audio) == 0:
         return []
+
+    # Transcribing is slow, so remember results by a fingerprint of the
+    # SOUND itself: the same audio (in a copied, renamed or re-saved video)
+    # is never transcribed twice. Kept in memory only, never on disk.
+    key = hashlib.sha256(audio.tobytes()).hexdigest()
+    if key not in _transcript_cache:
+        _transcript_cache[key] = _run_whisper(audio)
+    return [dict(segment) for segment in _transcript_cache[key]]  # copies, so callers can't change the cache
+
+
+def _run_whisper(audio):
+    """Send 16 kHz audio through Whisper and tidy up the timed segments."""
     result = get_pipeline()(
         {"raw": audio, "sampling_rate": SAMPLE_RATE},
         return_timestamps=True,

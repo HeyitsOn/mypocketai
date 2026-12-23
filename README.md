@@ -16,6 +16,7 @@ python -m mypocketai.web set-password   # once: choose the web page password
 python -m mypocketai.web      # open the gallery in your browser
 python -m mypocketai          # text-only app (describe and classify)
 python -m pytest              # run the tests
+python -m ruff check mypocketai tests   # check the code for mistakes and leftovers
 python -m mypocketai.compare  # keyword vs AI classifier
 ```
 
