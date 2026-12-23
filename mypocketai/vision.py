@@ -86,7 +86,14 @@ def softmax(scores):
 
 def classify_photo(path):
     """Return (category, probability) for one photo."""
-    image_vector = embed_image(path)
+    return classify_vector(embed_image(path))
+
+
+def classify_vector(image_vector):
+    """Return (category, probability) for any CLIP image vector.
+
+    Shared by photos and videos: a video is turned into one vector first.
+    """
     categories = list(CATEGORY_PROMPTS)
     similarities = [
         cosine_similarity(image_vector, embed_text(CATEGORY_PROMPTS[c])) for c in categories
