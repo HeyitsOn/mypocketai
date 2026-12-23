@@ -15,8 +15,12 @@ CATEGORIES = {
 }
 
 
-def classify(description):
-    """Return the best-matching category name for a text description."""
+# Below this confidence, the app should ask the user instead of trusting itself.
+CONFIDENCE_THRESHOLD = 0.6
+
+
+def score_categories(description):
+    """Count keyword matches for every category, e.g. {"travel": 2, "pets": 1, ...}."""
     words = tokenize(description)
 
     # Start with the built-in keywords, then add what was learned.
@@ -35,13 +39,29 @@ def classify(description):
             if word in keywords:
                 score += 1
         scores[category] = score
+    return scores
+
+
+def classify_with_confidence(description):
+    """Return (category, confidence), where confidence is between 0.0 and 1.0.
+
+    Confidence is the winner's share of all keyword matches: if travel
+    matched 2 words and pets matched 1, travel wins with 2 / 3 = 0.67.
+    """
+    scores = score_categories(description)
+    total = sum(scores.values())
+    if total == 0:
+        return "uncategorised", 0.0
 
     best_score = max(scores.values())
-    if best_score == 0:
-        return "uncategorised"
-
     winners = [category for category, score in scores.items() if score == best_score]
-    return " / ".join(winners)
+    return " / ".join(winners), best_score / total
+
+
+def classify(description):
+    """Return just the best-matching category name for a text description."""
+    category, _confidence = classify_with_confidence(description)
+    return category
 
 
 if __name__ == "__main__":
