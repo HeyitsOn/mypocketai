@@ -1,7 +1,11 @@
-# MyPocketAI v0.1 - keyword-based classifier
+# MyPocketAI v0.2 - keyword-based classifier that learns from corrections
 #
-# Algorithm: every category has a list of keywords. We count how many
-# words in the description appear in each list. The highest count wins.
+# Algorithm: every category has a list of keywords, plus any keywords
+# learned from user corrections. We count how many words in the
+# description appear in each list. The highest count wins.
+
+from mypocketai.learning import learned_keywords
+from mypocketai.text import tokenize
 
 CATEGORIES = {
     "beauty": ["makeup", "lipstick", "eyeliner", "foundation", "mascara", "skincare"],
@@ -13,13 +17,21 @@ CATEGORIES = {
 
 def classify(description):
     """Return the best-matching category name for a text description."""
-    words = description.lower().split()
+    words = tokenize(description)
+
+    # Start with the built-in keywords, then add what was learned.
+    all_keywords = {}
+    for category, keywords in CATEGORIES.items():
+        all_keywords[category] = set(keywords)
+    for category, keywords in learned_keywords().items():
+        if category not in all_keywords:
+            all_keywords[category] = set()
+        all_keywords[category].update(keywords)
 
     scores = {}
-    for category, keywords in CATEGORIES.items():
+    for category, keywords in all_keywords.items():
         score = 0
         for word in words:
-            word = word.strip(".,!?;:'\"")
             if word in keywords:
                 score += 1
         scores[category] = score
