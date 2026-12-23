@@ -11,6 +11,7 @@ learns from user corrections, and asks when it is unsure.
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m mypocketai.web set-password   # once: choose the web page password
 python -m mypocketai.web      # open the gallery in your browser
 python -m mypocketai          # text-only app (describe and classify)
 python -m pytest              # run the tests

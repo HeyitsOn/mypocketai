@@ -4,10 +4,12 @@
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from mypocketai import gallery
-from mypocketai.web import app
+from mypocketai import auth, gallery
+from mypocketai.web import app, configure
 from tests.test_speech import make_video_with_speech
 from tests.test_videos import make_video
+
+PASSWORD = "correct horse battery"
 
 
 def word_image(path, word):
@@ -17,8 +19,8 @@ def word_image(path, word):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    """A test client with a temporary photo folder and index."""
+def anonymous(tmp_path, monkeypatch):
+    """A test client that has NOT logged in, with temporary photos, index and password."""
     folder = tmp_path / "photos"
     folder.mkdir()
     word_image(folder / "pizza.png", "PIZZA")
@@ -27,12 +29,89 @@ def client(tmp_path, monkeypatch):
     (tmp_path / "secret.txt").write_text("not part of the gallery")
     monkeypatch.setattr(gallery, "PHOTOS_FOLDER", folder)
     monkeypatch.setattr(gallery, "INDEX_FILE", tmp_path / "index.json")
-    return app.test_client()
+    monkeypatch.setattr(auth, "AUTH_FILE", tmp_path / "auth.json")
+    auth.reset_lockout()
+    auth.set_password(PASSWORD)
+    configure()
+    yield app.test_client()
+    auth.reset_lockout()
+
+
+@pytest.fixture
+def client(anonymous):
+    """A test client that has logged in."""
+    anonymous.post("/login", data={"password": PASSWORD})
+    return anonymous
 
 
 def scan(client):
     return client.post("/api/scan", json={})
 
+
+# --- login ---
+
+def test_page_redirects_to_login_when_logged_out(anonymous):
+    response = anonymous.get("/")
+    assert response.status_code == 302  # 302 = "go somewhere else"
+    assert response.headers["Location"].endswith("/login")
+
+
+def test_api_and_files_refuse_when_logged_out(anonymous):
+    assert anonymous.get("/api/gallery").status_code == 401
+    assert anonymous.post("/api/scan", json={}).status_code == 401
+    assert anonymous.get("/media/pizza.png").status_code == 302
+    assert anonymous.get("/thumb/pizza.png").status_code == 302
+
+
+def test_login_page_is_public(anonymous):
+    assert anonymous.get("/login").status_code == 200
+
+
+def test_wrong_password_is_refused(anonymous):
+    response = anonymous.post("/login", data={"password": "nope"})
+    assert response.status_code == 401
+    assert b"Wrong password" in response.data
+    assert anonymous.get("/api/gallery").status_code == 401
+
+
+def test_right_password_logs_in(anonymous):
+    response = anonymous.post("/login", data={"password": PASSWORD})
+    assert response.status_code == 302
+    assert anonymous.get("/api/gallery").status_code == 200
+
+
+def test_logout(client):
+    assert client.post("/logout", json={}).status_code == 200
+    assert client.get("/api/gallery").status_code == 401
+
+
+def test_lockout_after_too_many_wrong_passwords(anonymous):
+    for _ in range(auth.MAX_FAILURES):
+        anonymous.post("/login", data={"password": "guess"})
+    # Now even the right password is refused for a while
+    response = anonymous.post("/login", data={"password": PASSWORD})
+    assert response.status_code == 401
+    assert b"Too many wrong attempts" in response.data
+
+
+def test_password_is_stored_as_a_hash_not_plain_text(anonymous):
+    saved = auth.AUTH_FILE.read_text(encoding="utf-8")
+    assert PASSWORD not in saved
+    assert "scrypt" in saved
+
+
+def test_short_password_is_rejected(anonymous):
+    with pytest.raises(ValueError):
+        auth.set_password("short")
+
+
+def test_changing_password_logs_out_other_devices(client):
+    auth.set_password("a brand new password")
+    configure()  # the server reloads the new secret
+    assert client.get("/api/gallery").status_code == 401
+
+
+# --- the gallery page and API (logged in) ---
 
 def test_home_page_loads(client):
     response = client.get("/")
