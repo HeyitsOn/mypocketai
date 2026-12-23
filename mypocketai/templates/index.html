@@ -122,6 +122,8 @@ function card(item) {
   }
   if (item.corrected) {
     info.append(el("div", "meta ok", "✓ category set by you"));
+  } else if (item.decided_by === "speech") {
+    info.append(el("div", "meta", "🔊 decided by what was said"));
   } else if (item.unsure) {
     info.append(el("div", "meta warn", `Not sure (${Math.round(item.confidence * 100)}%), please check`));
   } else {

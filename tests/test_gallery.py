@@ -6,7 +6,7 @@ import os
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from mypocketai import gallery
+from mypocketai import gallery, vision
 from tests.test_speech import make_video_with_speech
 from tests.test_videos import make_video
 
@@ -95,6 +95,43 @@ def test_video_speech_is_indexed_and_searchable(photos):
     _score, _name, seconds, text = heard[0]
     assert "eyeliner" in text.lower()
     assert seconds is not None
+
+
+def blank_vector(tmp_path):
+    """The CLIP vector of a plain white picture: CLIP can't tell what it is."""
+    path = tmp_path / "blank.png"
+    Image.new("RGB", (400, 300), "white").save(path)
+    return vision.embed_image(path)
+
+
+def test_clear_speech_decides_when_picture_is_unsure(tmp_path):
+    spoken = [{"start": 2.0, "end": 5.0, "text": "Today I will show you how to apply eyeliner."}]
+    category, confidence, decided_by = gallery.decide_category(blank_vector(tmp_path), spoken)
+    assert confidence < vision.CONFIDENCE_THRESHOLD  # the picture alone was unsure
+    assert (category, decided_by) == ("beauty", "speech")
+
+
+def test_small_talk_does_not_decide(tmp_path):
+    spoken = [{"start": 0.0, "end": 3.0, "text": "Hi Mom, can you hear me? I'll call you back later."}]
+    _category, _confidence, decided_by = gallery.decide_category(blank_vector(tmp_path), spoken)
+    assert decided_by == "picture"
+
+
+def test_sure_picture_is_not_overruled_by_speech(photos):
+    word_image(photos / "pizza2.png", "PIZZA")
+    spoken = [{"start": 0.0, "end": 3.0, "text": "Today I will show you how to apply eyeliner."}]
+    category, _confidence, decided_by = gallery.decide_category(
+        vision.embed_image(photos / "pizza2.png"), spoken
+    )
+    assert (category, decided_by) == ("food", "picture")
+
+
+def test_speech_video_is_categorised_and_not_flagged(photos):
+    make_video_with_speech(photos / "tutorial.mp4")  # white screen + eyeliner talk
+    index, _analysed, _removed = gallery.scan(photos)
+    entry = index["tutorial.mp4"]
+    assert (entry["category"], entry["decided_by"]) == ("beauty", "speech")
+    assert "tutorial.mp4" not in gallery.needs_review(index)
 
 
 def test_speech_search_ignores_unrelated_queries(photos):

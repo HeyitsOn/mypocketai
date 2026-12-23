@@ -28,10 +28,9 @@ from PIL import UnidentifiedImageError
 from mypocketai import speech, vision
 from mypocketai.embeddings import embed
 from mypocketai.photos import PHOTOS_FOLDER, PROJECT_ROOT, find_photos, read_photo_info
+from mypocketai.semantic import classify_semantic
 from mypocketai.similarity import cosine_similarity
-from mypocketai.videos import (
-    Frame, analyse_video, average, best_moment, classify_video, find_videos, format_time,
-)
+from mypocketai.videos import Frame, analyse_video, average, best_moment, find_videos, format_time
 
 INDEX_FILE = PROJECT_ROOT / "data" / "index.json"
 
@@ -65,6 +64,35 @@ def image_vector(entry):
     return entry["embedding"]
 
 
+def is_sure(entry):
+    """Can we trust this entry's category without asking the user?"""
+    return (
+        entry["corrected"]
+        or entry.get("decided_by") == "speech"
+        or entry["confidence"] >= vision.CONFIDENCE_THRESHOLD
+    )
+
+
+def decide_category(vector, spoken, extra_categories=()):
+    """Choose a category from what's SEEN and, for videos, what's SAID.
+
+    A simple, explainable rule on top of two AI models:
+      1. The picture decides if CLIP is sure.
+      2. Otherwise, if the speech clearly points to a category, it decides.
+      3. Otherwise, keep CLIP's best guess and flag it for the user.
+
+    Returns (category, confidence, decided_by). `confidence` is always
+    CLIP's, so you can see how sure the picture alone was.
+    """
+    category, confidence = vision.classify_vector(vector, extra_categories)
+    if confidence >= vision.CONFIDENCE_THRESHOLD or not spoken:
+        return category, confidence, "picture"
+    heard = classify_semantic(" ".join(segment["text"] for segment in spoken))
+    if heard.is_sure:
+        return heard.category, confidence, "speech"
+    return category, confidence, "picture"
+
+
 def analyse_photo(path, extra_categories=()):
     """Index details for one photo."""
     info = read_photo_info(path)
@@ -73,6 +101,7 @@ def analyse_photo(path, extra_categories=()):
         "kind": "photo",
         "category": category,
         "confidence": confidence,
+        "decided_by": "picture",
         "taken": info.taken.isoformat() if info.taken else None,
         "embedding": vision.embed_image(path),
     }
@@ -83,15 +112,18 @@ def analyse_video_entry(path, extra_categories=()):
     frames = analyse_video(path)
     if not frames:
         raise ValueError(f"No frames could be read from {path.name}")
-    category, confidence = classify_video(frames, extra_categories)
     try:
         spoken = speech.transcribe(path)
     except (av.error.FFmpegError, ValueError, OSError):
         spoken = []  # unreadable soundtrack: keep the video, just without speech
+    category, confidence, decided_by = decide_category(
+        average([f.vector for f in frames]), spoken, extra_categories
+    )
     return {
         "kind": "video",
         "category": category,
         "confidence": confidence,
+        "decided_by": decided_by,
         "taken": None,
         "frames": [{"seconds": f.seconds, "vector": f.vector} for f in frames],
         "speech": spoken,
@@ -155,10 +187,12 @@ def relearn(index):
     for name, entry in sorted(index.items()):
         if entry["corrected"]:
             continue  # the user's choice wins
-        category, confidence = vision.classify_vector(image_vector(entry), extra)
+        category, confidence, decided_by = decide_category(
+            image_vector(entry), entry.get("speech", []), extra
+        )
         if category != entry["category"]:
             moved.append(name)
-        entry.update(category=category, confidence=round(confidence, 3))
+        entry.update(category=category, confidence=round(confidence, 3), decided_by=decided_by)
     return moved
 
 
@@ -188,10 +222,7 @@ def by_category(index):
 
 def needs_review(index):
     """Photos the AI wasn't sure about and the user hasn't checked yet."""
-    return [
-        name for name, entry in sorted(index.items())
-        if not entry["corrected"] and entry["confidence"] < vision.CONFIDENCE_THRESHOLD
-    ]
+    return [name for name, entry in sorted(index.items()) if not is_sure(entry)]
 
 
 def search(index, query, top=5):
@@ -265,7 +296,9 @@ def main():
                 entry = index[name]
                 if entry["corrected"]:
                     note = "corrected by you"
-                elif entry["confidence"] < vision.CONFIDENCE_THRESHOLD:
+                elif entry.get("decided_by") == "speech":
+                    note = "decided by what was said"
+                elif not is_sure(entry):
                     note = f"{entry['confidence']:.0%}, please check"
                 else:
                     note = f"{entry['confidence']:.0%}"

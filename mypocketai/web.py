@@ -31,7 +31,7 @@ from flask import (
 )
 from PIL import Image
 
-from mypocketai import auth, gallery, vision
+from mypocketai import auth, gallery
 from mypocketai.videos import format_time, sample_frames
 
 HOST = "127.0.0.1"
@@ -115,7 +115,8 @@ def describe(name, entry):
         "category": entry["category"],
         "confidence": entry["confidence"],
         "corrected": entry["corrected"],
-        "unsure": not entry["corrected"] and entry["confidence"] < vision.CONFIDENCE_THRESHOLD,
+        "unsure": not gallery.is_sure(entry),
+        "decided_by": entry.get("decided_by", "picture"),
     }
 
 
