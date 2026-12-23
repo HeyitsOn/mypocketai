@@ -25,26 +25,32 @@ def main():
     keyword_right = 0
     semantic_right = 0
 
-    print(f"{'Description':32} {'Expected':14} {'Keyword':16} {'Semantic (similarity)'}")
-    print("-" * 90)
+    wrong_but_sure = 0
+
+    print(f"{'Description':32} {'Expected':14} {'Keyword':16} {'Semantic':16} {'Would ask?'}")
+    print("-" * 95)
     for description, expected in TEST_CASES:
         keyword_answer = classify(description)
-        semantic_answer, similarity, closest = classify_semantic(description)
+        result = classify_semantic(description)
 
         keyword_mark = "✅" if keyword_answer == expected else "❌"
-        semantic_mark = "✅" if semantic_answer == expected else "❌"
+        semantic_mark = "✅" if result.category == expected else "❌"
         keyword_right += keyword_answer == expected
-        semantic_right += semantic_answer == expected
+        semantic_right += result.category == expected
+        if result.category != expected and result.is_sure:
+            wrong_but_sure += 1
 
+        ask = "no" if result.is_sure else f"yes (margin {result.margin:.2f})"
         print(
             f"{description:32} {expected:14} {keyword_mark} {keyword_answer:13} "
-            f"{semantic_mark} {semantic_answer} ({similarity:.2f}, closest: {closest!r})"
+            f"{semantic_mark} {result.category:13} {ask}"
         )
 
     total = len(TEST_CASES)
-    print("-" * 90)
+    print("-" * 95)
     print(f"Keyword classifier:  {keyword_right}/{total} correct")
     print(f"Semantic classifier: {semantic_right}/{total} correct")
+    print(f"Semantic mistakes made *without* asking first: {wrong_but_sure}")
 
 
 if __name__ == "__main__":

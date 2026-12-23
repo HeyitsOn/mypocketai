@@ -3,7 +3,22 @@
 An adaptive, privacy-first AI assistant that organises phone galleries using natural-language prompts.
 
 ## Status
-Version 0.1: text-based classification engine (Phase 1).
+Version 0.3: classifies descriptions by meaning using a local AI model (Phase 3),
+learns from user corrections, and asks when it is unsure.
+
+## Getting started
+```
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m mypocketai          # run the app
+python -m pytest              # run the tests
+python -m mypocketai.compare  # keyword vs AI classifier
+```
+
+## Privacy
+All processing happens on this computer. The AI model is downloaded once and
+then runs offline. User corrections are saved in `data/`, which Git ignores.
 
 ## Project layout
 - `mypocketai/`: application code (the Python package)
