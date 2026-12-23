@@ -11,7 +11,8 @@ learns from user corrections, and asks when it is unsure.
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python -m mypocketai          # run the app
+python -m mypocketai.web      # open the gallery in your browser
+python -m mypocketai          # text-only app (describe and classify)
 python -m pytest              # run the tests
 python -m mypocketai.compare  # keyword vs AI classifier
 ```

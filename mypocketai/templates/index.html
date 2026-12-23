@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyPocketAI</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --text: #1f1f1f; --muted: #6b6b6b;
+    --line: #e4e2dc; --accent: #3d5afe; --warn: #b45309; --warn-bg: #fef3c7; --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 1; background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0 8px 0 0; }
+  form { display: flex; gap: 8px; flex: 1; min-width: 260px; }
+  input[type=search] { flex: 1; padding: 9px 12px; font-size: 15px; border: 1px solid var(--line); border-radius: 8px; }
+  button { padding: 9px 14px; font-size: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #status { color: var(--muted); font-size: 14px; }
+  main { padding: 20px 24px 60px; max-width: 1200px; margin: 0 auto; }
+  h2 { font-size: 16px; margin: 28px 0 12px; text-transform: capitalize; }
+  h2 small { color: var(--muted); font-weight: normal; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .card.unsure { border-color: var(--warn); }
+  .thumb { position: relative; display: block; aspect-ratio: 4 / 3; background: #ddd; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,.65); color: white; font-size: 12px; padding: 2px 7px; border-radius: 6px; }
+  .info { padding: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: var(--muted); }
+  .meta.warn { color: var(--warn); background: var(--warn-bg); padding: 2px 6px; border-radius: 4px; }
+  .meta.ok { color: var(--ok); }
+  .fix { display: flex; gap: 6px; }
+  .fix input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; }
+  .fix button { padding: 5px 9px; font-size: 13px; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>MyPocketAI</h1>
+  <form id="search-form">
+    <input type="search" id="query" placeholder='Describe what you want, e.g. "someone applying makeup"'>
+    <button class="primary" type="submit">Search</button>
+  </form>
+  <button id="scan">Scan for new photos</button>
+  <span id="status"></span>
+</header>
+
+<main>
+  <section id="results"></section>
+  <section id="gallery"></section>
+</main>
+
+<datalist id="categories"></datalist>
+
+<script>
+// ---------- talking to the backend API ----------
+
+async function api(path, body) {
+  // GET when there's no body; POST JSON when there is one.
+  const options = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(path, options);
+  if (!response.ok) throw new Error(`${path} failed (${response.status})`);
+  return response.json();
+}
+
+const $ = (id) => document.getElementById(id);
+const status = (text) => { $("status").textContent = text; };
+
+// ---------- building the page ----------
+// We always set text with textContent, never innerHTML: if a file name
+// contained HTML code, innerHTML would run it, textContent just shows it.
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function card(item) {
+  const box = el("div", "card" + (item.unsure ? " unsure" : ""));
+
+  const link = el("a", "thumb");
+  const time = item.seconds != null ? `#t=${Math.floor(item.seconds)}` : "";
+  link.href = `/media/${encodeURIComponent(item.name)}${time}`;
+  link.target = "_blank";
+  const img = el("img");
+  img.src = `/thumb/${encodeURIComponent(item.name)}`;
+  img.alt = item.name;
+  img.loading = "lazy";
+  link.append(img);
+  if (item.kind === "video") {
+    link.append(el("span", "badge", item.moment ? `▶ video · best at ${item.moment}` : "▶ video"));
+  }
+  box.append(link);
+
+  const info = el("div", "info");
+  info.append(el("div", "name", item.name));
+  if (item.score !== undefined) {
+    info.append(el("div", "meta", `${item.category} · match ${item.score.toFixed(2)}`));
+  }
+  if (item.corrected) {
+    info.append(el("div", "meta ok", "✓ category set by you"));
+  } else if (item.unsure) {
+    info.append(el("div", "meta warn", `Not sure (${Math.round(item.confidence * 100)}%), please check`));
+  } else {
+    info.append(el("div", "meta", `AI is ${Math.round(item.confidence * 100)}% sure`));
+  }
+
+  const fix = el("form", "fix");
+  const input = el("input");
+  input.value = item.category;
+  input.setAttribute("list", "categories");
+  input.setAttribute("aria-label", `Category for ${item.name}`);
+  const save = el("button", "", "Save");
+  save.type = "submit";
+  fix.append(input, save);
+  fix.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const category = input.value.trim();
+    if (!category || category === item.category) return;
+    await api("/api/fix", { name: item.name, category });
+    status(`Saved: ${item.name} is now "${category.toLowerCase()}".`);
+    await refresh();
+  });
+  info.append(fix);
+
+  box.append(info);
+  return box;
+}
+
+async function loadGallery() {
+  const groups = await api("/api/gallery");
+  const section = $("gallery");
+  section.replaceChildren();
+  $("categories").replaceChildren(...Object.keys(groups).map((c) => { const o = el("option"); o.value = c; return o; }));
+
+  if (Object.keys(groups).length === 0) {
+    section.append(el("p", "empty", 'No photos yet. Copy some into data/photos, then press "Scan for new photos".'));
+    return;
+  }
+  for (const [category, items] of Object.entries(groups)) {
+    const heading = el("h2", "", category + " ");
+    heading.append(el("small", "", `(${items.length})`));
+    const grid = el("div", "grid");
+    items.forEach((item) => grid.append(card(item)));
+    section.append(heading, grid);
+  }
+}
+
+async function runSearch() {
+  const query = $("query").value.trim();
+  const section = $("results");
+  section.replaceChildren();
+  if (!query) return;
+  status("Searching...");
+  const results = await api(`/api/search?q=${encodeURIComponent(query)}`);
+  const heading = el("h2", "", `Best matches for "${query}"`);
+  const grid = el("div", "grid");
+  results.forEach((item) => grid.append(card(item)));
+  section.append(heading, results.length ? grid : el("p", "empty", "Nothing indexed yet."));
+  status("");
+}
+
+async function refresh() {
+  await loadGallery();
+  if ($("query").value.trim()) await runSearch();
+}
+
+// ---------- buttons ----------
+
+$("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  runSearch().catch((error) => status(error.message));
+});
+
+$("scan").addEventListener("click", async () => {
+  const button = $("scan");
+  button.disabled = true;
+  status("Scanning... new photos and videos take a moment each.");
+  try {
+    const result = await api("/api/scan", {});
+    status(`${result.total} indexed: ${result.analysed} analysed, ${result.removed} removed.`);
+    await refresh();
+  } catch (error) {
+    status(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+loadGallery().catch((error) => status(error.message));
+</script>
+</body>
+</html>
